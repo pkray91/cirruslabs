@@ -1,0 +1,60 @@
+# Core Framework
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pydantic==2.5.3
+pydantic-settings==2.1.0
+
+# AWS Services
+boto3>=1.34.34
+langchain-aws>=0.1.6
+langchain-community>=0.2.0
+opensearch-py>=2.4.2
+
+# Neptune Graph Database
+gremlinpython>=3.7.0
+
+# GraphRAG and Vector Search
+llama-index-core>=0.10.12
+llama-index-embeddings-bedrock>=0.1.0
+llama-index-llms-bedrock>=0.1.0
+sentence-transformers>=2.3.1
+
+# Agent Framework (LangGraph for agentic workflows)
+langgraph>=0.0.60
+langchain>=0.2.0
+langchain-core>=0.2.0
+
+# MCP Server Protocol
+httpx>=0.26.0
+pydantic>=2.5.3
+
+# Session and Storage
+redis>=5.0.1
+
+# Document Processing
+python-multipart>=0.0.6
+pypdf>=3.17.4
+python-docx>=1.1.0
+markdown>=3.5.2
+beautifulsoup4>=4.12.0
+lxml>=4.9.0
+
+# Tokenization
+tiktoken==0.5.2
+
+# Utilities
+python-dotenv>=1.0.0
+sse-starlette>=2.0.0
+aiofiles>=23.2.1
+
+# Logging and Monitoring
+python-json-logger==2.0.7
+
+# Frontend (optional - separate deployment)
+streamlit==1.30.0
+
+# Development
+pytest==7.4.4
+pytest-asyncio==0.23.3
+black==24.1.1
+ruff==0.1.14

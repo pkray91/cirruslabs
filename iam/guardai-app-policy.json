@@ -1,0 +1,140 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "NeptuneAnalyticsReadWrite",
+      "Effect": "Allow",
+      "Action": [
+        "neptune-graph:GetGraph",
+        "neptune-graph:ListGraphs",
+        "neptune-graph:CreateGraph",
+        "neptune-graph:DeleteGraph",
+        "neptune-graph:UpdateGraph",
+        "neptune-graph:GetGraphSummary",
+        "neptune-graph:ExecuteQuery",
+        "neptune-graph:CancelQuery",
+        "neptune-graph:GetQuery",
+        "neptune-graph:ListQueries",
+        "neptune-graph:CreateGraphSnapshot",
+        "neptune-graph:ListGraphSnapshots"
+      ],
+      "Resource": [
+        "arn:aws:neptune-graph:*:*:graph/*"
+      ]
+    },
+    {
+      "Sid": "NeptuneAnalyticsManagement",
+      "Effect": "Allow",
+      "Action": [
+        "neptune-graph:StartGraph",
+        "neptune-graph:StopGraph"
+      ],
+      "Resource": [
+        "arn:aws:neptune-graph:*:*:graph/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Environment": "development"
+        }
+      }
+    },
+    {
+      "Sid": "OpenSearchServerlessCollectionAccess",
+      "Effect": "Allow",
+      "Action": [
+        "aoss:APIAccessAll",
+        "aoss:BatchGetCollection",
+        "aoss:CreateCollection",
+        "aoss:DeleteCollection",
+        "aoss:UpdateCollection",
+        "aoss:GetSecurityPolicy",
+        "aoss:ListCollections"
+      ],
+      "Resource": [
+        "arn:aws:aoss:*:*:collection/*"
+      ]
+    },
+    {
+      "Sid": "OpenSearchServerlessDataAccess",
+      "Effect": "Allow",
+      "Action": [
+        "aoss:*"
+      ],
+      "Resource": [
+        "arn:aws:aoss:*:*:collection/*"
+      ]
+    },
+    {
+      "Sid": "BedrockModelInvocation",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-text-v2:0",
+        "arn:aws:bedrock:*::foundation-model/us.amazon.nova-pro-v1:0",
+        "arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
+      ]
+    },
+    {
+      "Sid": "BedrockModelInfo",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:GetFoundationModel",
+        "bedrock:ListFoundationModels"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "S3DocumentBucketRead",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::guardai-documents-bucket",
+        "arn:aws:s3:::guardai-documents-bucket/*"
+      ]
+    },
+    {
+      "Sid": "S3DocumentBucketWrite",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::guardai-documents-bucket/documents/*"
+      ]
+    },
+    {
+      "Sid": "CloudWatchLogsAccess",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:*:log-group:/guardai/*"
+      ]
+    },
+    {
+      "Sid": "CloudWatchMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricData"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "GuardAI"
+        }
+      }
+    }
+  ]
+}
