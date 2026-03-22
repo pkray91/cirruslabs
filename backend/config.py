@@ -150,7 +150,7 @@ class Settings(BaseSettings):
     @property
     def api_prefix(self) -> str:
         """Get API route prefix."""
-        return f"/api/{self.api_version}"
+        return f"/{self.api_version}"
     
     @property
     def session_ttl_seconds(self) -> int:
