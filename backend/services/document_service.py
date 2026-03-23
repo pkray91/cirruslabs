@@ -7,10 +7,9 @@ import logging
 from datetime import datetime
 import hashlib
 
-import boto3
 from botocore.exceptions import ClientError
 
-from backend.config import settings
+from backend.config import settings, get_boto3_client
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +18,7 @@ class DocumentService:
     """S3 document storage service."""
 
     def __init__(self):
-        self.s3_client = boto3.client("s3", region_name=settings.aws_region)
+        self.s3_client = get_boto3_client("s3")
         self.bucket_name = settings.s3_bucket_name
         self.prefix = settings.s3_prefix
 

@@ -24,6 +24,7 @@ from backend.services.ingestion_service import ingestion_service
 from backend.services.document_service import document_service
 from backend.services.graph_service import graph_service
 from backend.storage.job_store import job_store
+from backend.config import get_boto3_client
 
 
 logger = logging.getLogger(__name__)
@@ -190,10 +191,9 @@ async def list_documents(
     try:
         # Query Neptune for all documents
         import json
-        import boto3
         from backend.config import settings
         
-        neptune_client = boto3.client('neptune-graph', region_name=settings.aws_region)
+        neptune_client = get_boto3_client('neptune-graph')
         
         cypher_query = """
         MATCH (d:Document)

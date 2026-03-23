@@ -15,7 +15,7 @@ import uvicorn
 from gremlin_python.driver import client, serializer
 from gremlin_python.driver.protocol import GremlinServerError
 
-from backend.config import settings, setup_logging
+from backend.config import settings, setup_logging, get_boto3_client
 
 
 logger = setup_logging()
@@ -142,8 +142,7 @@ class NeptuneClient:
             logger.warning("OpenCypher execution via boto3 not yet implemented, using Gremlin translation")
             
             # This is a placeholder - implement with boto3 neptune-graph client for production
-            import boto3
-            neptune_client = boto3.client('neptune-graph', region_name=settings.aws_region)
+            neptune_client = get_boto3_client('neptune-graph')
             
             response = neptune_client.execute_query(
                 graphIdentifier=self.graph_id,
