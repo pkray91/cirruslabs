@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     )
     
     # AWS Configuration
+    aws_access_key_id: Optional[str] = Field(None, description="AWS access key ID")
+    aws_secret_access_key: Optional[str] = Field(None, description="AWS secret access key")
     aws_region: str = Field(default="us-east-1", description="AWS region")
     aws_account_id: str = Field(..., description="AWS account ID")
     
@@ -62,6 +64,27 @@ class Settings(BaseSettings):
     embedding_dimension: int = Field(
         default=1024,
         description="Embedding vector dimension"
+    )
+    
+    # Gemini Configuration (for ISO compliance analysis)
+    gemini_api_key: Optional[str] = Field(
+        None,
+        description="Google Gemini API key for compliance analysis"
+    )
+    gemini_model_id: str = Field(
+        default="gemini-2.5-flash",
+        description="Gemini model ID for compliance analysis"
+    )
+    gemini_temperature: float = Field(
+        default=0.1,
+        ge=0.0,
+        le=2.0,
+        description="Temperature for Gemini compliance analysis"
+    )
+    gemini_max_tokens: int = Field(
+        default=16384,
+        ge=1,
+        description="Max output tokens for Gemini responses"
     )
     
     # MCP Server Configuration
@@ -170,6 +193,47 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
+
+
+def get_boto3_client(service_name: str, **kwargs):
+    """
+    Create a boto3 client with configured AWS credentials.
+    
+    Args:
+        service_name: AWS service name (e.g., 's3', 'bedrock-runtime', 'neptune-graph')
+        **kwargs: Additional arguments to pass to boto3.client()
+    
+    Returns:
+        Configured boto3 client
+    """
+    import boto3
+    from botocore.config import Config
+    
+    # Configure timeouts and connection pool for Bedrock to handle concurrent embedding requests
+    if service_name == 'bedrock-runtime':
+        botocore_config = Config(
+            region_name=settings.aws_region,
+            read_timeout=300,  # 5 minutes for embedding operations
+            connect_timeout=30,
+            max_pool_connections=50,  # Increased from default 10
+            retries={
+                'max_attempts': 5,
+                'mode': 'standard'
+            }
+        )
+        kwargs['config'] = botocore_config
+    
+    client_config = {
+        'region_name': settings.aws_region,
+        **kwargs
+    }
+    
+    # Add credentials if configured (optional - falls back to default AWS credential chain)
+    if settings.aws_access_key_id and settings.aws_secret_access_key:
+        client_config['aws_access_key_id'] = settings.aws_access_key_id
+        client_config['aws_secret_access_key'] = settings.aws_secret_access_key
+    
+    return boto3.client(service_name, **client_config)
 
 
 # Logging configuration

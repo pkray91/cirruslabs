@@ -9,10 +9,9 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 
-import boto3
 from langchain_aws import BedrockEmbeddings
 
-from backend.config import settings
+from backend.config import settings, get_boto3_client
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +24,14 @@ class NeptuneVectorService:
 
     def __init__(self):
         self.graph_id = settings.neptune_graph_id
-        self.client = boto3.client("neptune-graph", region_name=settings.aws_region)
+        self.client = get_boto3_client("neptune-graph")
         self.embedding_model = self._create_embedding_model()
 
     def _create_embedding_model(self) -> BedrockEmbeddings:
         return BedrockEmbeddings(
             model_id=settings.bedrock_embedding_model_id,
             region_name=settings.aws_region,
-            client=boto3.client("bedrock-runtime", region_name=settings.aws_region),
+            client=get_boto3_client("bedrock-runtime"),
         )
 
     async def search(

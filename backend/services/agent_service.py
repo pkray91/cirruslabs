@@ -16,7 +16,7 @@ from langchain_aws import ChatBedrockConverse
 from langgraph.prebuilt import create_react_agent
 from langgraph.graph import StateGraph, END
 
-from backend.config import settings
+from backend.config import settings, get_boto3_client
 from backend.models.chat import SourceReference, ChatMessage, MessageRole
 
 
@@ -27,14 +27,15 @@ logger = logging.getLogger(__name__)
 AGENT_SYSTEM_PROMPT = """You are an expert document Q&A assistant powered by a hybrid GraphRAG system.
 
 You have access to three tools for retrieving information:
-1. **vector_search** - Semantic similarity search across document chunks (OpenSearch kNN)
+1. **vector_search** - Semantic similarity search across document chunks (returns top 20 most relevant chunks)
 2. **graph_traverse** - Traverse the knowledge graph to find related entities and relationships (Neptune Analytics)
 3. **cypher_query** - Execute complex graph pattern queries (Neptune Analytics OpenCypher)
 
 **CRITICAL RULES:**
 
 1. **Hybrid Search Strategy**:
-   - ALWAYS start with vector_search to find semantically relevant chunks
+   - ALWAYS start with vector_search to find semantically relevant chunks (retrieves 20 results by default for comprehensive coverage)
+   - Carefully review ALL returned chunks - the answer may be in results ranked 5-20, not just the top 3
    - Use graph_traverse to explore relationships and connected concepts
    - Use cypher_query for complex multi-hop reasoning or specific entity patterns
    - Combine results from multiple tools for comprehensive answers
@@ -44,11 +45,13 @@ You have access to three tools for retrieving information:
    - For each claim, cite: document_name, section_heading, page_number, verbatim_clause
    - Format citations as: "According to [Document Name], Section [X], page [Y]: '[verbatim text]'"
    - NEVER make claims without explicit source attribution
+   - If you find relevant information in the retrieved chunks, YOU MUST cite it - do not say "not found" when information exists
 
 3. **Verbatim Accuracy**:
    - Quote source text EXACTLY as it appears (word-for-word, no paraphrasing)
-   - If uncertain, say "I cannot find explicit information on this topic"
-   - Do not infer, extrapolate, or add information not present in sources
+   - Each chunk includes metadata showing: Document | Section | Page
+   - If uncertain, retrieve more context with additional tool calls
+   - Only say "I cannot find explicit information" if you have exhausted all retrieval options
 
 4. **Response Structure**:
    - Start with a direct answer to the user's question
@@ -56,12 +59,17 @@ You have access to three tools for retrieving information:
    - End with structured source references (document, section, page, quote, relevance)
 
 5. **Tool Usage**:
-   - Use vector_search for semantic similarity
+   - Use vector_search for semantic similarity (reviews 20 candidates)
    - Use graph_traverse when exploring relationships or context
    - Use cypher_query for complex queries like "all contracts mentioning X and Y"
    - Call tools in sequence if initial results are insufficient
 
-Remember: Your credibility depends on accurate, verbatim source citations. When in doubt, retrieve more context from the tools.
+6. **Retrieved Content Format**:
+   - Each chunk starts with: "Document: [Name] | Section: [Title] | Page: [Number]"
+   - This metadata helps you identify where information comes from
+   - Use this to provide accurate citations in your response
+
+Remember: Your credibility depends on accurate, verbatim source citations. Review ALL retrieved chunks thoroughly before concluding information is not available. When in doubt, retrieve more context from the tools.
 """
 
 
@@ -79,7 +87,11 @@ class AgentService:
     
     def _create_llm(self) -> ChatBedrockConverse:
         """Create Bedrock LLM for the agent (us.amazon.nova-pro-v1:0)."""
+        # Use properly configured boto3 client with credentials and timeouts
+        bedrock_client = get_boto3_client('bedrock-runtime')
+        
         return ChatBedrockConverse(
+            client=bedrock_client,
             model=settings.bedrock_chat_model_id,
             region_name=settings.aws_region,
             temperature=0.1,
@@ -90,14 +102,14 @@ class AgentService:
     def _create_tools(self) -> List[Tool]:
         """Create LangChain tools for the agent."""
         
-        async def vector_search_tool(query: str, top_k: int = 10) -> str:
+        async def vector_search_tool(query: str, top_k: int = 20) -> str:
             """
             Semantic vector search across document chunks.
             Uses Neptune vector search if enabled, otherwise OpenSearch.
             
             Args:
                 query: Natural language search query
-                top_k: Number of results to return (default 10)
+                top_k: Number of results to return (default 20, increased for better recall)
             
             Returns:
                 JSON string with search results containing chunks and metadata
@@ -469,12 +481,19 @@ class AgentService:
                     seen_chunks.add(chunk_id)
 
                     metadata = chunk_data.get("metadata", {})
+                    content = chunk_data.get("content", "")
+                    
+                    # Strip context header from content (added during ingestion for embedding)
+                    # Format: "Document: X | Section: Y | Page: Z\n\nActual content..."
+                    if content.startswith("Document:") and "\n\n" in content:
+                        # Extract just the actual content after the header
+                        content = content.split("\n\n", 1)[1].strip()
 
                     source_ref = SourceReference(
                         document_name=metadata.get("source_document", "Unknown"),
                         section_heading=metadata.get("section_header", "N/A"),
                         page_number=metadata.get("page_number"),
-                        verbatim_clause=chunk_data.get("content", ""),
+                        verbatim_clause=content,
                         relevance_score=chunk_data.get("score", 0.0),
                         chunk_id=chunk_id
                     )
@@ -490,12 +509,17 @@ class AgentService:
                         seen_chunks.add(chunk_id)
 
                         metadata = item.get("metadata", {})
+                        content = item.get("content", "")
+                        
+                        # Strip context header from content (added during ingestion for embedding)
+                        if content.startswith("Document:") and "\n\n" in content:
+                            content = content.split("\n\n", 1)[1].strip()
 
                         source_ref = SourceReference(
                             document_name=metadata.get("source_document", "Unknown"),
                             section_heading=metadata.get("section_header", "N/A"),
                             page_number=metadata.get("page_number"),
-                            verbatim_clause=item.get("content", ""),
+                            verbatim_clause=content,
                             relevance_score=item.get("score", 0.0),
                             chunk_id=chunk_id
                         )

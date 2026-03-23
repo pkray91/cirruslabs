@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.config import settings, setup_logging
-from backend.api import health, documents, chat, diagnostics
+from backend.api import health, documents, chat, diagnostics, compliance
 
 
 # Setup logging
@@ -132,6 +132,12 @@ app.include_router(
     diagnostics.router,
     prefix=f"{settings.api_prefix}/diagnostics",
     tags=["Diagnostics"]
+)
+
+app.include_router(
+    compliance.router,
+    prefix=f"{settings.api_prefix}/compliance",
+    tags=["Compliance"]
 )
 
 

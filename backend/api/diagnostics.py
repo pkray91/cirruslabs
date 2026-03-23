@@ -7,11 +7,10 @@ import logging
 import json
 from typing import Optional
 
-import boto3
 from fastapi import APIRouter, HTTPException
 import httpx
 
-from backend.config import settings
+from backend.config import settings, get_boto3_client
 from backend.services.neptune_vector_service import neptune_vector_service
 
 
@@ -23,7 +22,7 @@ router = APIRouter()
 async def neptune_summary():
     """Return high-level Neptune Document/Chunk counts and a small sample."""
     try:
-        client = boto3.client("neptune-graph", region_name=settings.aws_region)
+        client = get_boto3_client("neptune-graph")
 
         # Overall counts
         count_query = """
@@ -80,7 +79,7 @@ async def neptune_vector_self_test(document_id: Optional[str] = None):
     - topKByEmbedding returns non-zero candidates
     """
     try:
-        client = boto3.client("neptune-graph", region_name=settings.aws_region)
+        client = get_boto3_client("neptune-graph")
 
         if document_id:
             chunk_query = """

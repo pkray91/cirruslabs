@@ -7,11 +7,10 @@ import logging
 from typing import List, Dict, Any, Optional
 import json
 
-import boto3
 from gremlin_python.driver import client, serializer
 from gremlin_python.driver.protocol import GremlinServerError
 
-from backend.config import settings
+from backend.config import settings, get_boto3_client
 
 
 logger = logging.getLogger(__name__)
@@ -23,7 +22,7 @@ class GraphService:
     def __init__(self):
         self.graph_id = settings.neptune_graph_id
         self.endpoint = settings.neptune_graph_endpoint
-        self.neptune_client = boto3.client('neptune-graph', region_name=settings.aws_region)
+        self.neptune_client = get_boto3_client('neptune-graph')
         self._gremlin_client = None
     
     def get_gremlin_client(self):
