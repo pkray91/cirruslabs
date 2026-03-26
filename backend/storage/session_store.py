@@ -194,6 +194,39 @@ class SessionStore:
         """Check if session exists."""
         return bool(await self.redis_client.exists(self._session_key(session_id)))
     
+    async def get_all_session_keys(self) -> List[str]:
+        """Get all active session keys."""
+        try:
+            # Get all session keys from Redis
+            pattern = "session:*"
+            keys = []
+            async for key in self.redis_client.scan_iter(match=pattern):
+                # Extract session_id from key "session:uuid"
+                if key.startswith("session:") and not key.startswith("session_info:"):
+                    session_id = key.replace("session:", "")
+                    keys.append(session_id)
+            return keys
+        except Exception as e:
+            logger.error(f"Failed to get session keys: {e}")
+            return []
+    
+    async def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Get full session data including messages."""
+        try:
+            messages = await self.get_messages(session_id)
+            info = await self.get_session_info(session_id)
+            
+            if messages or info:
+                return {
+                    'session_id': session_id,
+                    'messages': [msg.model_dump() for msg in messages] if messages else [],
+                    'info': info.model_dump() if info else None
+                }
+            return None
+        except Exception as e:
+            logger.error(f"Failed to get session data: {e}")
+            return None
+    
     async def close(self):
         """Close Redis connection."""
         await self.redis_client.close()

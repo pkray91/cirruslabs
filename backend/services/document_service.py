@@ -49,6 +49,11 @@ class DocumentService:
             s3_key = self._get_s3_key(document_id, filename)
             file_size = len(file_content)
             checksum = hashlib.md5(file_content).hexdigest()
+            import boto3
+
+            caller = boto3.client("sts").get_caller_identity()
+            logger.error(f"AWS caller identity: {caller}")
+            logger.error(f"S3 bucket name: {self.bucket_name}, S3 key: {s3_key}")
 
             self.s3_client.put_object(
                 Bucket=self.bucket_name,

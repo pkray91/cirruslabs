@@ -28,10 +28,16 @@ class NeptuneVectorService:
         self.embedding_model = self._create_embedding_model()
 
     def _create_embedding_model(self) -> BedrockEmbeddings:
+        # Cohere models require input_type parameter for queries
+        model_kwargs = {}
+        if 'cohere' in settings.bedrock_embedding_model_id.lower():
+            model_kwargs = {"input_type": "search_query"}
+        
         return BedrockEmbeddings(
             model_id=settings.bedrock_embedding_model_id,
             region_name=settings.aws_region,
             client=get_boto3_client("bedrock-runtime"),
+            model_kwargs=model_kwargs
         )
 
     async def search(

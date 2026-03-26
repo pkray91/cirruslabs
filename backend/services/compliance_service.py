@@ -1,6 +1,6 @@
 """
 ISO compliance readiness analysis service.
-Orchestrates document mapping and compliance analysis using Gemini 2.5.
+Orchestrates document mapping and compliance analysis using Bedrock (Claude).
 """
 
 import logging
@@ -25,7 +25,7 @@ from backend.models.compliance import (
     ConsolidatedView,
     ComplianceResponse
 )
-from backend.services.providers.gemini_provider import GeminiProvider
+from backend.services.providers.bedrock_provider import BedrockProvider
 from backend.services.document_service import document_service
 
 
@@ -225,18 +225,18 @@ class ComplianceService:
     """Service for ISO compliance readiness analysis."""
     
     def __init__(self):
-        """Initialize compliance service with Gemini provider."""
+        """Initialize compliance service with Bedrock provider."""
         try:
-            self.llm_provider = GeminiProvider()
-            logger.info("Compliance service initialized with Gemini provider")
+            self.llm_provider = BedrockProvider()
+            logger.info("Compliance service initialized with Bedrock provider")
         except ValueError as e:
-            logger.warning(f"Failed to initialize Gemini provider: {e}. Compliance endpoints will be unavailable.")
+            logger.warning(f"Failed to initialize Bedrock provider: {e}. Compliance endpoints will be unavailable.")
             self.llm_provider = None
     
     async def analyze_compliance(
         self,
         document_ids: List[str],
-        target_iso: ISOStandard,
+        target_iso: ISOStandard | None = None,
         include_mapping: bool = True,
         include_consolidated: bool = True
     ) -> ComplianceResponse:
@@ -245,7 +245,7 @@ class ComplianceService:
         
         Args:
             document_ids: List of document IDs (stored in S3)
-            target_iso: Target ISO standard to analyze against
+            target_iso: Target ISO standard to analyze against (optional - uses automapped primary_iso if None)
             include_mapping: Include document mapping phase
             include_consolidated: Include consolidated multi-doc view
         
@@ -262,18 +262,26 @@ class ComplianceService:
         start_time = datetime.utcnow()
         request_id = str(uuid.uuid4())
         
+        target_iso_str = target_iso.value if target_iso else "auto-mapped"
         logger.info(
-            f"Starting compliance analysis for {len(document_ids)} document(s) against {target_iso.value}",
+            f"Starting compliance analysis for {len(document_ids)} document(s) against {target_iso_str}",
             extra={"request_id": request_id, "document_count": len(document_ids)}
         )
         
         # Step 1: Fetch and extract documents
         documents = await self._fetch_documents(document_ids)
         
-        # Step 2: Document mapping phase
+        # Step 2: Document mapping phase (always run if target_iso is None)
         mappings = []
-        if include_mapping:
+        if include_mapping or target_iso is None:
             mappings = await self._map_documents_to_iso(documents)
+        
+        # If target_iso not provided, use primary_iso from first document's mapping
+        if target_iso is None:
+            if not mappings or len(mappings) == 0:
+                raise ValueError("Cannot auto-map ISO standard - mapping phase failed")
+            target_iso = mappings[0].primary_iso
+            logger.info(f"Auto-mapped to {target_iso.value} based on document analysis")
         
         # Step 3: Compliance readiness analysis
         analyses = await self._analyze_readiness(
@@ -451,9 +459,9 @@ class ComplianceService:
                     # Call LLM with JSON response format enforcement
                     response = await self.llm_provider.generate_completion(
                         prompt=prompt,
-                        temperature=settings.gemini_temperature,
+                        temperature=0.1,
                         max_tokens=4096,  # Increased from 2048 to avoid truncation
-                        response_format="json"  # Force Gemini to return valid JSON
+                        response_format="json"  # Force JSON output
                     )
                     
                     # Parse JSON response
@@ -551,9 +559,9 @@ class ComplianceService:
                 # Call LLM with JSON response format enforcement
                 response = await self.llm_provider.generate_completion(
                     prompt=prompt,
-                    temperature=settings.gemini_temperature,
-                    max_tokens=settings.gemini_max_tokens,
-                    response_format="json"  # Force Gemini to return valid JSON
+                    temperature=0.1,
+                    max_tokens=16384,
+                    response_format="json"  # Force JSON output
                 )
                 
                 # Parse JSON response
@@ -569,6 +577,10 @@ class ComplianceService:
                 analysis_data["missing_controls"] = [
                     ComplianceGap(**item) for item in analysis_data.get("missing_controls", [])
                 ]
+                
+                # Add document info
+                analysis_data["document_id"] = doc["document_id"]
+                analysis_data["document_name"] = doc["filename"]
                 
                 # Create ComplianceAnalysisResult
                 analysis = ComplianceAnalysisResult(**analysis_data)
@@ -588,6 +600,8 @@ class ComplianceService:
                 logger.error(f"Readiness analysis failed for {doc['filename']}: {e}", exc_info=True)
                 # Create error result
                 analyses.append(ComplianceAnalysisResult(
+                    document_id=doc["document_id"],
+                    document_name=doc["filename"],
                     target_iso=target_iso,
                     readiness_score=0.0,
                     executive_summary=f"Analysis failed: {str(e)}",

@@ -6,13 +6,14 @@ Handles upload, processing status, listing, and deletion.
 
 import logging
 import uuid
-from typing import Optional
-import asyncio
+import hashlib
+from typing import List
 
 from fastapi import APIRouter, HTTPException, status, UploadFile, File, BackgroundTasks
 
 from backend.models.documents import (
     UploadDocumentResponse,
+    BatchUploadResponse,
     IngestionJobInfo,
     DocumentListResponse,
     DeleteDocumentResponse,
@@ -75,82 +76,133 @@ async def process_document_ingestion(
 
 
 
-@router.post("/upload", response_model=UploadDocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post("/upload", response_model=BatchUploadResponse, status_code=status.HTTP_202_ACCEPTED)
 async def upload_document(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...)
+    files: List[UploadFile] = File(...)
 ):
     """
-    Upload a document for ingestion.
+    Upload one or more documents for ingestion.
     
-    Starts background job to:
+    Starts background job for each file to:
     1. Upload to S3
     2. Extract text
     3. Chunk document with metadata preservation
-    4. Generate embeddings (Bedrock Titan Embed v2)
+    4. Generate embeddings (Bedrock Cohere Embed v4)
     5. Index in Neptune (graph + vectors)
     
-    Returns job_id for tracking progress.
+    Supports batch upload of multiple PDFs, DOCX, and TXT files.
+    Returns batch results with individual job_ids for tracking progress.
     """
-    try:
-        # Validate file type
-        allowed_types = [
-            'application/pdf',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'text/plain'
-        ]
-        
-        if file.content_type not in allowed_types:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported file type: {file.content_type}. "
-                       f"Allowed: PDF, DOCX, TXT"
-            )
-        
-        # Read file content
-        file_content = await file.read()
-        
-        if len(file_content) == 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Empty file uploaded"
-            )
-        
-        # Generate IDs
-        job_id = str(uuid.uuid4())
-        document_id = str(uuid.uuid4())[:16]  # Shorter ID
-        
-        # Create job
-        job_store.create_job(job_id, document_id)
-        
-        # Schedule background ingestion
-        background_tasks.add_task(
-            process_document_ingestion,
-            job_id=job_id,
-            document_id=document_id,
-            file_content=file_content,
-            filename=file.filename,
-            mime_type=file.content_type
-        )
-        
-        logger.info(f"Document upload accepted: {file.filename} -> job {job_id}")
-        
-        return UploadDocumentResponse(
-            job_id=job_id,
-            document_id=document_id,
-            filename=file.filename,
-            status=JobStatus.QUEUED,
-            message=f"Document upload accepted. Processing started."
-        )
+    allowed_types = [
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'text/plain'
+    ]
     
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Document upload failed: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Upload failed: {str(e)}"
-        )
+    results = []
+    successful = 0
+    duplicates = 0
+    failed = 0
+    
+    for file in files:
+        try:
+            # Validate file type
+            if file.content_type not in allowed_types:
+                logger.warning(f"Unsupported file type for {file.filename}: {file.content_type}")
+                results.append(UploadDocumentResponse(
+                    job_id="",
+                    document_id="",
+                    filename=file.filename,
+                    status=JobStatus.FAILED,
+                    message=f"Unsupported file type: {file.content_type}. Allowed: PDF, DOCX, TXT"
+                ))
+                failed += 1
+                continue
+            
+            # Read file content
+            file_content = await file.read()
+            
+            if len(file_content) == 0:
+                logger.warning(f"Empty file uploaded: {file.filename}")
+                results.append(UploadDocumentResponse(
+                    job_id="",
+                    document_id="",
+                    filename=file.filename,
+                    status=JobStatus.FAILED,
+                    message="Empty file"
+                ))
+                failed += 1
+                continue
+            
+            # Compute checksum and check for duplicates
+            checksum = hashlib.md5(file_content).hexdigest()
+            existing_doc = await graph_service.find_document_by_checksum(checksum)
+            
+            if existing_doc:
+                logger.info(f"Duplicate document detected: {file.filename} (checksum: {checksum})")
+                results.append(UploadDocumentResponse(
+                    job_id="",
+                    document_id=existing_doc['document_id'],
+                    filename=file.filename,
+                    status=JobStatus.COMPLETED,
+                    message=f"Duplicate (uploaded: {existing_doc.get('uploaded_at', 'N/A')}). "
+                           f"Contains {existing_doc.get('chunk_count', 0)} chunks."
+                ))
+                duplicates += 1
+                continue
+            
+            # Generate IDs for new document
+            job_id = str(uuid.uuid4())
+            document_id = str(uuid.uuid4())[:16]  # Shorter ID
+            
+            # Create job
+            job_store.create_job(job_id, document_id)
+            
+            # Schedule background ingestion
+            background_tasks.add_task(
+                process_document_ingestion,
+                job_id=job_id,
+                document_id=document_id,
+                file_content=file_content,
+                filename=file.filename,
+                mime_type=file.content_type
+            )
+            
+            logger.info(f"Document upload accepted: {file.filename} -> job {job_id}")
+            
+            results.append(UploadDocumentResponse(
+                job_id=job_id,
+                document_id=document_id,
+                filename=file.filename,
+                status=JobStatus.QUEUED,
+                message="Processing started"
+            ))
+            successful += 1
+        
+        except Exception as e:
+            logger.error(f"Failed to process {file.filename}: {e}", exc_info=True)
+            results.append(UploadDocumentResponse(
+                job_id="",
+                document_id="",
+                filename=file.filename,
+                status=JobStatus.FAILED,
+                message=f"Error: {str(e)}"
+            ))
+            failed += 1
+    
+    logger.info(
+        f"Batch upload completed: {len(files)} total, "
+        f"{successful} queued, {duplicates} duplicates, {failed} failed"
+    )
+    
+    return BatchUploadResponse(
+        total_files=len(files),
+        successful=successful,
+        duplicates=duplicates,
+        failed=failed,
+        results=results
+    )
 
 
 @router.get("/jobs/{job_id}", response_model=IngestionJobInfo)
@@ -195,6 +247,23 @@ async def list_documents(
         
         neptune_client = get_boto3_client('neptune-graph')
         
+        # First, get total count
+        count_query = """
+        MATCH (d:Document)
+        RETURN count(d) AS total_count
+        """
+        
+        count_response = neptune_client.execute_query(
+            graphIdentifier=settings.neptune_graph_id,
+            queryString=count_query,
+            language='OPEN_CYPHER',
+            parameters={}
+        )
+        
+        count_results = json.loads(count_response['payload'].read()).get('results', [])
+        total_count = count_results[0].get('total_count', 0) if count_results else 0
+        
+        # Then get paginated documents
         cypher_query = """
         MATCH (d:Document)
         OPTIONAL MATCH (d)-[:CONTAINS]->(c:Chunk)
@@ -222,6 +291,15 @@ async def list_documents(
         
         documents = []
         for row in results:
+            # Parse datetime strings
+            from datetime import datetime
+            uploaded_at_str = row.get('uploaded_at', '')
+            try:
+                # Parse the ISO string to datetime object
+                uploaded_at = datetime.fromisoformat(uploaded_at_str.replace('Z', '+00:00')) if uploaded_at_str else datetime.utcnow()
+            except Exception:
+                uploaded_at = datetime.utcnow()
+            
             # This is simplified - production should have proper document metadata
             documents.append(DocumentInfo(
                 document_id=row.get('document_id', ''),
@@ -229,13 +307,14 @@ async def list_documents(
                 status=DocumentStatus.COMPLETED,
                 chunk_count=row.get('chunk_count', 0),
                 total_tokens=0,  # Would need to sum from chunks
-                uploaded_at=row.get('uploaded_at', ''),
-                indexed_at=row.get('uploaded_at', '')
+                uploaded_at=uploaded_at,
+                indexed_at=uploaded_at_str if uploaded_at_str else None,
+                metadata=None  # Explicitly set to None since it's now optional
             ))
         
         return DocumentListResponse(
             documents=documents,
-            total_count=len(documents),
+            total_count=total_count,
             page=page,
             page_size=page_size
         )
