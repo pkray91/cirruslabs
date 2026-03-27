@@ -1,6 +1,6 @@
 """
 Abstract LLM provider interface for compliance analysis.
-Allows swapping between different LLM providers (Gemini, Bedrock, etc.).
+Allows swapping between different LLM providers (Bedrock, etc.).
 """
 
 from abc import ABC, abstractmethod

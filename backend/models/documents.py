@@ -59,7 +59,7 @@ class DocumentInfo(BaseModel):
     total_tokens: int
     uploaded_at: datetime
     indexed_at: Optional[datetime] = None
-    metadata: DocumentMetadata
+    metadata: Optional[DocumentMetadata] = None
 
 
 class UploadDocumentResponse(BaseModel):
@@ -69,6 +69,15 @@ class UploadDocumentResponse(BaseModel):
     filename: str
     status: JobStatus
     message: str
+
+
+class BatchUploadResponse(BaseModel):
+    """Response from batch document upload endpoint."""
+    total_files: int = Field(..., description="Total number of files uploaded")
+    successful: int = Field(..., description="Number of files successfully queued")
+    duplicates: int = Field(..., description="Number of duplicate files skipped")
+    failed: int = Field(..., description="Number of files that failed validation")
+    results: List[UploadDocumentResponse] = Field(..., description="Individual upload results")
 
 
 class IngestionJobInfo(BaseModel):

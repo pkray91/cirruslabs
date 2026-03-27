@@ -53,19 +53,12 @@ class CitationService:
             sources: List of source references
         
         Returns:
-            Response with appended citations section
+            Response WITHOUT appended citations (sources are handled separately in UI)
         """
-        if not sources:
-            return response
-        
-        # Build citations section
-        citations_section = "\n\n---\n\n### 📚 Sources\n\n"
-        
-        for idx, source in enumerate(sources, start=1):
-            citation = CitationService.format_citation(source, idx)
-            citations_section += f"{citation}\n\n"
-        
-        return response + citations_section
+        # DO NOT append citations to the response text
+        # The frontend displays sources separately in a structured format
+        # This prevents duplicate source information in the message
+        return response
     
     @staticmethod
     def inject_inline_citations(

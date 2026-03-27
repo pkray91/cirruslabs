@@ -35,7 +35,7 @@ async def analyze_compliance(request: ComplianceRequest):
     - Retrieves documents from S3 using document_ids
     - Extracts text from PDF/DOCX/TXT files
     - Maps each document to primary/secondary ISO standards
-    - Analyzes compliance readiness with Gemini 2.5
+    - Analyzes compliance readiness with Claude 3.5 Sonnet
     - Returns structured report with gaps, evidence, and remediation
     
     **Supports:**
@@ -56,10 +56,14 @@ async def analyze_compliance(request: ComplianceRequest):
       "include_consolidated": true
     }
     ```
+    
+    **Note:** `target_iso` is optional. If not provided, the system will automatically
+    map documents to the most relevant ISO standard based on content analysis.
     """
     try:
+        target_str = request.target_iso.value if request.target_iso else "auto-map"
         logger.info(
-            f"Compliance analysis request: {len(request.document_ids)} documents, target: {request.target_iso.value}"
+            f"Compliance analysis request: {len(request.document_ids)} documents, target: {target_str}"
         )
         
         result = await compliance_service.analyze_compliance(
@@ -209,13 +213,13 @@ async def compliance_health():
     """
     Health check for compliance analysis service.
     
-    Verifies that Gemini provider is configured and available.
+    Verifies that Bedrock provider is configured and available.
     """
     try:
         if not compliance_service.llm_provider:
             return {
                 "status": "unavailable",
-                "message": "Gemini API key not configured",
+                "message": "Bedrock provider not configured",
                 "provider": None
             }
         

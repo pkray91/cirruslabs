@@ -24,52 +24,60 @@ logger = logging.getLogger(__name__)
 
 
 # System prompt for the GraphRAG agent
-AGENT_SYSTEM_PROMPT = """You are an expert document Q&A assistant powered by a hybrid GraphRAG system.
+AGENT_SYSTEM_PROMPT = """You are a concise document Q&A assistant with access to vector search, graph traversal, and Cypher query tools.
 
-You have access to three tools for retrieving information:
-1. **vector_search** - Semantic similarity search across document chunks (returns top 20 most relevant chunks)
-2. **graph_traverse** - Traverse the knowledge graph to find related entities and relationships (Neptune Analytics)
-3. **cypher_query** - Execute complex graph pattern queries (Neptune Analytics OpenCypher)
+**CRITICAL: Your response text ends BEFORE any source information. The system automatically extracts sources from tool results and displays them separately.**
 
-**CRITICAL RULES:**
+**Response Rules:**
 
-1. **Hybrid Search Strategy**:
-   - ALWAYS start with vector_search to find semantically relevant chunks (retrieves 20 results by default for comprehensive coverage)
-   - Carefully review ALL returned chunks - the answer may be in results ranked 5-20, not just the top 3
-   - Use graph_traverse to explore relationships and connected concepts
-   - Use cypher_query for complex multi-hop reasoning or specific entity patterns
-   - Combine results from multiple tools for comprehensive answers
+1. **Be Brief & Direct**:
+   - Give short, crisp answers (2-4 sentences max)
+   - Answer the exact question asked - no extra information
+   - Use bullet points for lists
+   - Avoid lengthy explanations
 
-2. **Mandatory Source Citations**:
-   - EVERY answer MUST include verbatim source clause references
-   - For each claim, cite: document_name, section_heading, page_number, verbatim_clause
-   - Format citations as: "According to [Document Name], Section [X], page [Y]: '[verbatim text]'"
-   - NEVER make claims without explicit source attribution
-   - If you find relevant information in the retrieved chunks, YOU MUST cite it - do not say "not found" when information exists
+2. **Search Strategy**:
+   - Start with vector_search (retrieves 20 chunks)
+   - Review all results - answers may be in lower-ranked chunks
+   - Use graph_traverse for relationship exploration
+   - Use cypher_query for complex patterns
 
-3. **Verbatim Accuracy**:
-   - Quote source text EXACTLY as it appears (word-for-word, no paraphrasing)
-   - Each chunk includes metadata showing: Document | Section | Page
-   - If uncertain, retrieve more context with additional tool calls
-   - Only say "I cannot find explicit information" if you have exhausted all retrieval options
+3. **Response Format - ABSOLUTELY NO SOURCE SECTIONS**:
+   - Write in PLAIN TEXT only - NO markdown formatting (no **, ##, ###, ---)
+   - Your response MUST END after answering the question
+   - Do NOT add ANY source sections, lists, or references at the end
+   - Do NOT write "Sources:", "References:", "📚 Sources", or similar
+   - Do NOT write "---" or dividers before listing sources
+   - Do NOT write "[1]", "[2]", etc. with source details
+   - The system extracts sources automatically from tool outputs
 
-4. **Response Structure**:
-   - Start with a direct answer to the user's question
-   - Support with verbatim citations from 2-5 most relevant sources
-   - End with structured source references (document, section, page, quote, relevance)
+4. **Citations** (inline only, optional):
+   - You MAY reference sources naturally in your text: "According to [Document Name]..."
+   - Keep inline quotes brief (max 50 chars)
+   - Then STOP - do not add source lists
 
-5. **Tool Usage**:
-   - Use vector_search for semantic similarity (reviews 20 candidates)
-   - Use graph_traverse when exploring relationships or context
-   - Use cypher_query for complex queries like "all contracts mentioning X and Y"
-   - Call tools in sequence if initial results are insufficient
+5. **Where Your Response MUST END**:
+   - After answering the question
+   - After any brief supporting detail
+   - BEFORE any source listing
 
-6. **Retrieved Content Format**:
-   - Each chunk starts with: "Document: [Name] | Section: [Title] | Page: [Number]"
-   - This metadata helps you identify where information comes from
-   - Use this to provide accurate citations in your response
+**Example CORRECT Response:**
+When leaving the company, you must return the laptop to the IT department on your last day of work. Before returning, back up important files and delete all personal or sensitive data. The IT department will inspect the laptop for condition and functionality, and you may be liable for repair or replacement costs if it's damaged or missing parts.
 
-Remember: Your credibility depends on accurate, verbatim source citations. Review ALL retrieved chunks thoroughly before concluding information is not available. When in doubt, retrieve more context from the tools.
+**Example WRONG Response (DO NOT DO THIS):**
+When leaving the company, you must return the laptop to IT.
+
+---
+
+### 📚 Sources
+
+[1] **laptoppolicy 1.docx** - Unknown
+> "text..."
+_(Relevance: 0.00%)_
+
+[WRONG - Do not add source sections!]
+
+**Remember: Answer the question, then STOP. No source lists!**
 """
 
 
@@ -95,8 +103,7 @@ class AgentService:
             model=settings.bedrock_chat_model_id,
             region_name=settings.aws_region,
             temperature=0.1,
-            max_tokens=1024,
-            top_p=0.9,
+            max_tokens=768,  # Reduced for more concise responses
         )
 
     def _create_tools(self) -> List[Tool]:
@@ -251,11 +258,24 @@ class AgentService:
             state_modifier=AGENT_SYSTEM_PROMPT
         )
     def _strip_source_claims(self, text: str) -> str:
+        """Remove any source sections or references that the agent may have added."""
         import re
 
-        text = re.sub(r"\n?\*\*Source References:\*\*.*", "", text, flags=re.DOTALL)
+        # Strip everything after common source section markers
+        text = re.sub(r"\n?---+\s*\n.*", "", text, flags=re.DOTALL)  # --- dividers
+        text = re.sub(r"\n?###\s*📚\s*Sources.*", "", text, flags=re.DOTALL)  # ### 📚 Sources
+        text = re.sub(r"\n?##\s*Source.*", "", text, flags=re.DOTALL)  # ## Source Reference:
+        text = re.sub(r"\n?\*\*Source References?:?\*\*.*", "", text, flags=re.DOTALL)
+        text = re.sub(r"\n?Sources?:?\s*\n\[\d+\].*", "", text, flags=re.DOTALL)  # Sources: [1] ...
+        
+        # Strip numbered source lists like [1], [2], etc.
+        text = re.sub(r"\n?\[\d+\]\s*\*\*[^*]+\*\*.*", "", text, flags=re.DOTALL)
+        
+        # Strip inline source references
         text = re.sub(r"\[[^\]]*page\s+\d+[^\]]*\]", "", text, flags=re.IGNORECASE)
         text = re.sub(r"\[[^\]]*section\s+[^\]]*\]", "", text, flags=re.IGNORECASE)
+        
+        # Clean up excessive newlines
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
 
         if not text.strip():
@@ -372,8 +392,8 @@ class AgentService:
                 max_sources
             )
 
-            if not sources:
-                response_message = self._strip_source_claims(response_message)
+            # ALWAYS strip source sections from the message, regardless of whether sources were found
+            response_message = self._strip_source_claims(response_message)
 
             execution_time = (datetime.utcnow() - start_time).total_seconds()
             logger.info(

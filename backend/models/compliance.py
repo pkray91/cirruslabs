@@ -89,6 +89,8 @@ class ComplianceGap(BaseModel):
 
 class ComplianceAnalysisResult(BaseModel):
     """Detailed compliance readiness analysis result."""
+    document_id: str = Field(..., description="Document identifier")
+    document_name: str = Field(..., description="Document filename")
     target_iso: ISOStandard = Field(..., description="Target ISO standard analyzed")
     readiness_score: float = Field(
         ...,
@@ -164,9 +166,9 @@ class ComplianceRequest(BaseModel):
         min_length=1,
         description="List of document IDs to analyze (from S3)"
     )
-    target_iso: ISOStandard = Field(
-        ...,
-        description="Target ISO standard to analyze against"
+    target_iso: Optional[ISOStandard] = Field(
+        None,
+        description="Target ISO standard to analyze against (optional - will use automapped primary_iso if not provided)"
     )
     include_mapping: bool = Field(
         default=True,
@@ -182,7 +184,7 @@ class ComplianceResponse(BaseModel):
     """Response from ISO compliance analysis."""
     request_id: str = Field(..., description="Unique request identifier")
     timestamp: datetime = Field(default_factory=datetime.utcnow)
-    target_iso: ISOStandard = Field(..., description="Target ISO standard analyzed")
+    target_iso: Optional[ISOStandard] = Field(None, description="Target ISO standard analyzed (None if automapped)")
     mappings: List[DocumentMapping] = Field(
         default=[],
         description="Document mappings (if include_mapping=True)"

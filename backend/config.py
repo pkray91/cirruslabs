@@ -7,8 +7,6 @@ Loads from environment variables with .env file support.
 from typing import List, Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-import os
-from pathlib import Path
 
 
 class Settings(BaseSettings):
@@ -54,37 +52,16 @@ class Settings(BaseSettings):
         description="Bedrock embedding model ID"
     )
     bedrock_chat_model_id: str = Field(
-        default="us.amazon.nova-pro-v1:0",
-        description="Bedrock chat model ID for agent LLM"
+        default="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        description="Bedrock chat model ID for agent LLM (using inference profile)"
     )
     bedrock_extraction_model_id: str = Field(
-        default="amazon.nova-lite-v1:0",
+        default="us.anthropic.claude-3-haiku-20240307-v1:0",
         description="Bedrock model for entity extraction"
     )
     embedding_dimension: int = Field(
         default=1024,
         description="Embedding vector dimension"
-    )
-    
-    # Gemini Configuration (for ISO compliance analysis)
-    gemini_api_key: Optional[str] = Field(
-        None,
-        description="Google Gemini API key for compliance analysis"
-    )
-    gemini_model_id: str = Field(
-        default="gemini-2.5-flash",
-        description="Gemini model ID for compliance analysis"
-    )
-    gemini_temperature: float = Field(
-        default=0.1,
-        ge=0.0,
-        le=2.0,
-        description="Temperature for Gemini compliance analysis"
-    )
-    gemini_max_tokens: int = Field(
-        default=16384,
-        ge=1,
-        description="Max output tokens for Gemini responses"
     )
     
     # MCP Server Configuration
@@ -242,7 +219,7 @@ def setup_logging():
     import logging
     from pythonjsonlogger import jsonlogger
     
-    log_level = getattr(logging, settings.log_level.upper(), logging.INFO)
+    log_level = getattr(logging, str(settings.log_level).upper(), logging.INFO)
     
     # Console handler with JSON formatting
     handler = logging.StreamHandler()

@@ -28,7 +28,6 @@ class BedrockProvider(LLMProvider):
             region_name=settings.aws_region,
             temperature=0.1,
             max_tokens=4096,
-            top_p=0.9,
         )
         
         logger.info(f"Initialized Bedrock provider with model: {settings.bedrock_chat_model_id}")
@@ -38,7 +37,8 @@ class BedrockProvider(LLMProvider):
         prompt: str,
         system_prompt: Optional[str] = None,
         temperature: float = 0.1,
-        max_tokens: int = 4096
+        max_tokens: int = 4096,
+        response_format: Optional[str] = None
     ) -> str:
         """
         Generate completion using Bedrock (Claude/Nova).
@@ -48,7 +48,8 @@ class BedrockProvider(LLMProvider):
             system_prompt: Optional system prompt
             temperature: Sampling temperature
             max_tokens: Maximum output tokens
-        
+            response_format: Optional response format ("json" to force JSON output)
+            
         Returns:
             Generated text response
         """
@@ -56,6 +57,13 @@ class BedrockProvider(LLMProvider):
             # Update LLM config for this call
             self.llm.temperature = temperature
             self.llm.max_tokens = max_tokens
+            
+            # Handle JSON format
+            if response_format == "json":
+                if system_prompt:
+                    system_prompt += "\n\nRespond with valid JSON only. Do not include any markdown formatting or code blocks."
+                else:
+                    system_prompt = "Respond with valid JSON only. Do not include any markdown formatting or code blocks."
             
             # Build messages
             messages = []
@@ -73,7 +81,8 @@ class BedrockProvider(LLMProvider):
                 extra={
                     "model": settings.bedrock_chat_model_id,
                     "prompt_length": len(prompt),
-                    "response_length": len(result)
+                    "response_length": len(result),
+                    "response_format": response_format
                 }
             )
             

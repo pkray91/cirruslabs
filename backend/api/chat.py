@@ -64,7 +64,7 @@ async def chat(request: ChatRequest):
             max_sources=request.max_sources
         )
         
-        # Append formatted citations to response
+        # Append formatted citations to response (now a no-op - sources handled separately)
         if request.include_sources and sources:
             response_with_citations = citation_service.append_citations_to_response(
                 response_text,
@@ -73,7 +73,7 @@ async def chat(request: ChatRequest):
         else:
             response_with_citations = response_text
         
-        # Store assistant response (with citations)
+        # Store assistant response
         assistant_message = ChatMessage(
             role=MessageRole.ASSISTANT,
             content=response_with_citations

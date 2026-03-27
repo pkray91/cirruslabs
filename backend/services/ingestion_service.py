@@ -5,6 +5,9 @@ Orchestrates: upload → chunk → embed → index (Neptune graph + vectors).
 """
 
 import logging
+import os
+import json
+import asyncio
 from typing import List, Dict, Any, BinaryIO
 from datetime import datetime
 from backend.services.neptune_vector_service import neptune_vector_service
@@ -12,6 +15,7 @@ from backend.services.neptune_vector_service import neptune_vector_service
 import hashlib
 import io
 import re
+import boto3
 
 from langchain_aws import BedrockEmbeddings
 from llama_index.core.node_parser import SentenceSplitter
@@ -35,18 +39,88 @@ from backend.services.graph_service import graph_service
 from backend.services.neptune_vector_service import neptune_vector_service
 
 
+
 logger = logging.getLogger(__name__)
+logger.warning("INGESTION_SERVICE VERSION MARKER: boto3 import present - 2026-03-26 13:01")
+
+def embed_texts_titan_v2(texts):
+    """
+    Direct Bedrock call for Amazon Titan Embed v2 model.
+    Bypasses LangChain wrapper to use validated request shape.
+    
+    Args:
+        texts: List of text strings to embed
+        
+    Returns:
+        List of embedding vectors (floats)
+    """
+    session = boto3.Session()
+    bedrock_runtime = session.client(
+        "bedrock-runtime",
+        region_name=settings.aws_region,
+        aws_access_key_id=settings.aws_access_key_id if settings.aws_access_key_id else None,
+        aws_secret_access_key=settings.aws_secret_access_key if settings.aws_secret_access_key else None
+    )
+
+    vectors = []
+    for text in texts:
+        body = {"inputText": text}
+
+        resp = bedrock_runtime.invoke_model(
+            modelId=settings.bedrock_embedding_model_id,
+            body=json.dumps(body),
+            contentType="application/json",
+            accept="application/json",
+        )
+
+        raw = json.loads(resp["body"].read())
+        vectors.append(raw["embedding"])
+
+    return vectors
+# def embed_texts_cohere_v3(texts):
+#     session = boto3.Session()
+#     sts = session.client("sts", region_name="us-east-1")
+#     ident = sts.get_caller_identity()
+
+#     logger.warning("embed helper AWS_PROFILE=%s", os.getenv("AWS_PROFILE"))
+#     logger.warning("embed helper AWS_DEFAULT_REGION=%s", os.getenv("AWS_DEFAULT_REGION"))
+#     logger.warning("embed helper caller identity=%s", ident)
+
+#     bedrock_runtime = session.client("bedrock-runtime", region_name="us-east-1")
+
+#     body = {
+#         "texts": texts,
+#         "input_type": "search_document",
+#         "embedding_types": ["float"]
+#     }
+
+#     resp = bedrock_runtime.invoke_model(
+#         modelId="cohere.embed-english-v3",
+#         body=json.dumps(body),
+#         contentType="application/json",
+#         accept="application/json",
+#     )
+
+#     raw = json.loads(resp["body"].read())
+#     return raw["embeddings"]["float"]
 
 
 class IngestionService:
     """Document ingestion orchestration service."""
     
     def __init__(self):
+        # Runtime logging for embedding model configuration
+        logger.warning("ENV BEDROCK_EMBEDDING_MODEL_ID=%s", os.getenv("BEDROCK_EMBEDDING_MODEL_ID"))
+        logger.warning("Embedding model configured: %s", settings.bedrock_embedding_model_id)
+        
+        # Note: Using direct Bedrock API call (embed_texts_titan_v2) instead of LangChain wrapper
+        # Keeping BedrockEmbeddings instance for compatibility but not used in production
         self.embedding_model = BedrockEmbeddings(
             model_id=settings.bedrock_embedding_model_id,
             region_name=settings.aws_region,
             client=get_boto3_client('bedrock-runtime')
         )
+        logger.warning("Embedding model object: %s", getattr(self.embedding_model, "model_id", None))
         self.tokenizer = tiktoken.get_encoding("cl100k_base")
         self.chunker = SentenceSplitter(
             chunk_size=settings.chunk_size,
@@ -253,6 +327,7 @@ class IngestionService:
         """
         try:
             total_chunks = len(chunks)
+            logger.warning("_generate_embeddings starting with model: %s", getattr(self.embedding_model, "model_id", None))
             logger.info(f"Generating embeddings for {total_chunks} chunks in batches of {batch_size}")
             
             # Process chunks in batches to limit concurrent API calls
@@ -260,8 +335,8 @@ class IngestionService:
                 batch = chunks[i:i + batch_size]
                 texts = [chunk.content for chunk in batch]
                 
-                # Embed current batch
-                embeddings = await self.embedding_model.aembed_documents(texts)
+                # Embed current batch - using direct Bedrock call to bypass LangChain wrapper
+                embeddings = await asyncio.to_thread(embed_texts_titan_v2, texts)
                 
                 # Attach embeddings to chunks
                 for chunk, embedding in zip(batch, embeddings):
@@ -327,6 +402,7 @@ class IngestionService:
                 document_id=document_id,
                 metadata={
                     'filename': filename,
+                    'checksum': doc_metadata['checksum'],
                     's3_key': doc_metadata['s3_key'],
                     'mime_type': mime_type,
                     'file_size_bytes': doc_metadata['file_size'],

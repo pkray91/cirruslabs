@@ -5,6 +5,7 @@ Exposes REST endpoints for document ingestion and chat with SSE streaming.
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -13,11 +14,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.config import settings, setup_logging
-from backend.api import health, documents, chat, diagnostics, compliance
+from backend.api import health, documents, chat, diagnostics, compliance, dashboard, employees
 
 
 # Setup logging
 logger = setup_logging()
+
+# Runtime embedding model configuration logging at process startup
+logger.warning("[STARTUP] ENV BEDROCK_EMBEDDING_MODEL_ID=%s", os.getenv("BEDROCK_EMBEDDING_MODEL_ID"))
 
 
 @asynccontextmanager
@@ -42,10 +46,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
         # Check Neptune connectivity (optional - can be expensive)
         # await validate_neptune_connection()
         
-        # Check Redis connectivity
-        from backend.storage.session_store import session_store
-        await session_store.ping()
-        logger.info("Redis connection validated")
+        # Check Redis connectivity (optional for development)
+        try:
+            from backend.storage.session_store import session_store
+            await session_store.ping()
+            logger.info("Redis connection validated")
+        except Exception as redis_error:
+            logger.warning(f"Redis not available: {redis_error}. Sessions will not be persisted.")
         
     except Exception as e:
         logger.error(f"Startup validation failed: {e}", exc_info=True)
@@ -75,6 +82,7 @@ app = FastAPI(
     ),
     version="2.0.0",
     lifespan=lifespan,
+    root_path="/api",
     docs_url=f"{settings.api_prefix}/docs",
     redoc_url=f"{settings.api_prefix}/redoc",
     openapi_url=f"{settings.api_prefix}/openapi.json",
@@ -138,6 +146,18 @@ app.include_router(
     compliance.router,
     prefix=f"{settings.api_prefix}/compliance",
     tags=["Compliance"]
+)
+
+app.include_router(
+    dashboard.router,
+    prefix=f"{settings.api_prefix}/dashboard",
+    tags=["Dashboard"]
+)
+
+app.include_router(
+    employees.router,
+    prefix=f"{settings.api_prefix}/employees",
+    tags=["Employees"]
 )
 
 

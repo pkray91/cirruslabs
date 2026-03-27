@@ -5,15 +5,15 @@ A production-grade document Q&A chat application powered by AWS Neptune Analytic
 ## Architecture
 
 ```
-S3 → Bedrock (Titan Embed v2) → Neptune Analytics + OpenSearch Serverless
+S3 → Bedrock (Cohere Embed v4) → Neptune Analytics
   → FastAPI (port 8000) + Neptune MCP Server (port 8001)
-  → LangGraph Agent (Claude 3.5 Haiku)
+  → LangGraph Agent (Claude 3.5 Sonnet)
   → Streamlit Frontend
 ```
 
 ## Key Features
 
-- **Hybrid RAG**: Combines vector similarity search (OpenSearch) with graph traversal (Neptune Analytics)
+- **Hybrid RAG**: Combines Neptune vector similarity search with graph traversal
 - **Structured Citations**: Every answer includes verbatim source clauses with document name, section, page number
 - **Session Management**: Redis-backed conversation sessions with token-budget trimming
 - **Cost Optimized**: Auto-pause Neptune when idle, uses Haiku for chat, Nova Lite for extraction
@@ -22,9 +22,9 @@ S3 → Bedrock (Titan Embed v2) → Neptune Analytics + OpenSearch Serverless
 ## Tech Stack
 
 ### AWS Services
-- **Neptune Analytics** (16 mNCU): Graph store for entities, relationships, and knowledge graph
-- **OpenSearch Serverless**: Vector store for kNN semantic search
-- **Amazon Bedrock**: Titan Text Embed v2, Claude 3.5 Haiku, Nova Lite
+- **Neptune Analytics** (16 mNCU): Graph store for entities, relationships, and vector search
+- **OpenSearch Serverless**: Vector store (optional, Neptune vector search used by default)
+- **Amazon Bedrock**: Cohere Embed v4, Claude 3.5 Sonnet, Claude 3 Haiku, Gemini 2.5 Flash
 - **Amazon S3**: Document storage
 - **IAM**: Role-based access control
 
@@ -117,7 +117,7 @@ cp .env.template .env
 # Edit .env with your values:
 # - AWS account ID
 # - Neptune graph ID and endpoint
-# - OpenSearch endpoint and collection ID
+# - OpenSearch endpoint and collection ID (optional)
 # - S3 bucket name
 ```
 
@@ -135,11 +135,10 @@ redis-server
 
 ```powershell
 # Terminal 1: Start FastAPI backend
-cd backend
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+python -m backend.main
 
 # Terminal 2: Start MCP server (Neptune graph access)
-python mcp_server.py
+python backend/mcp_server.py
 ```
 
 ### 5. Access API Documentation
@@ -171,8 +170,8 @@ Open browser to: http://localhost:8000/api/v1/docs
 
 ### Hourly Costs:
 - Neptune Analytics (16 mNCU): **$0.48/hr** when running
-- OpenSearch Serverless (1 OCU dev): **$0.24/hr**
-- Bedrock Claude 3.5 Haiku: ~$0.01 per 1000 input tokens
+- OpenSearch Serverless (1 OCU dev): **$0.24/hr** (optional, can be disabled)
+- Bedrock Claude 3.5 Sonnet: ~$0.01 per 1000 input tokens
 
 ### Cost Optimization:
 1. **Always pause Neptune when not in use**:
